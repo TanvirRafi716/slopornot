@@ -4,12 +4,9 @@ import { existsSync } from 'node:fs';
 import { readFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import * as cheerio from 'cheerio';
 import { analyzeMarkup, extractBodyText, extractPageDigest, isChallengePage } from '@/lib/analyzer';
 import type { AnalyzeApiResponse } from '@/lib/types';
-
-const execFileAsync = promisify(execFile);
 
 function findLocalBrowser(): string | null {
   const candidates = [
@@ -29,6 +26,19 @@ function findLocalBrowser(): string | null {
   return null;
 }
 
+function runBrowserCapture(bin: string, args: string[], timeoutMs = 12000): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(
+      bin,
+      args,
+      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      (_err, stdout) => {
+        resolve(typeof stdout === 'string' ? stdout : '');
+      }
+    );
+  });
+}
+
 async function renderWithLocalBrowser(
   targetUrl: string
 ): Promise<{ html: string; screenshotDataUrl: string | null }> {
@@ -42,30 +52,21 @@ async function renderWithLocalBrowser(
     '--disable-dev-shm-usage',
     '--hide-scrollbars',
     '--window-size=1280,860',
-    '--virtual-time-budget=4500',
   ];
 
   const shotPath = join(tmpdir(), `slopornot-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
 
-  const [domRes, shotRes] = await Promise.allSettled([
-    execFileAsync(bin, [...baseArgs, '--dump-dom', targetUrl], {
-      timeout: 18000,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-    }),
-    execFileAsync(bin, [...baseArgs, `--screenshot=${shotPath}`, targetUrl], {
-      timeout: 18000,
-      windowsHide: true,
-    }),
+  const [rawStdout] = await Promise.all([
+    runBrowserCapture(bin, [...baseArgs, '--dump-dom', targetUrl], 12000),
+    runBrowserCapture(bin, [...baseArgs, `--screenshot=${shotPath}`, targetUrl], 12000),
   ]);
 
-  const html =
-    domRes.status === 'fulfilled' && typeof domRes.value.stdout === 'string'
-      ? domRes.value.stdout.slice(0, 2_500_000)
-      : '';
+  const htmlStart = rawStdout.indexOf('<!DOCTYPE');
+  const altStart = htmlStart >= 0 ? htmlStart : rawStdout.indexOf('<html');
+  const html = altStart >= 0 ? rawStdout.slice(altStart, altStart + 2_500_000) : '';
 
   let screenshotDataUrl: string | null = null;
-  if (shotRes.status === 'fulfilled' && existsSync(shotPath)) {
+  if (existsSync(shotPath)) {
     try {
       const buf = await readFile(shotPath);
       if (buf.byteLength > 4000 && buf.byteLength < 6_000_000) {
@@ -76,8 +77,6 @@ async function renderWithLocalBrowser(
     } finally {
       await unlink(shotPath).catch(() => {});
     }
-  } else {
-    await unlink(shotPath).catch(() => {});
   }
 
   return { html, screenshotDataUrl };
