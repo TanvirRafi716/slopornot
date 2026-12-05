@@ -361,39 +361,60 @@ export function SlopAuditApp() {
         clearTimeout(stepTimer2);
 
         if (!apiOk) {
-          const fallbackHtml =
-            clientHtml.length >= clientJinaHtml.length ? clientHtml : clientJinaHtml;
-          if (!fallbackHtml && !clientScreenshotUrl) {
-            setBusy(false);
-            setStepLabel('');
-            setErrorMsg(data?.error || 'Could not inspect this URL. Try an image or diff.');
-            return;
-          }
           const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
           const parsed = new URL(normalized);
-          const analyzed = fallbackHtml
-            ? analyzeMarkup({
-                html: fallbackHtml,
-                raw: fallbackHtml,
-              })
-            : { findings: [], credits: [] };
-          const words = fallbackHtml
-            ? extractBodyText(fallbackHtml).split(/\s+/).filter(Boolean).length
-            : 0;
+
+          // Fetch raw HTML via CORS-enabled proxy when running on a static host (GitHub Pages)
+          let proxyHtml = '';
+          if (clientHtml.length < 500 && clientJinaHtml.length < 500) {
+            try {
+              const ctrl = new AbortController();
+              const tid = setTimeout(() => ctrl.abort(), 12000);
+              const pr = await fetch(
+                `https://api.allorigins.win/raw?url=${encodeURIComponent(parsed.href)}`,
+                { signal: ctrl.signal }
+              );
+              clearTimeout(tid);
+              if (pr.ok) proxyHtml = await pr.text();
+            } catch {
+              proxyHtml = '';
+            }
+          }
+
+          const candidates = [clientHtml, clientJinaHtml, proxyHtml].filter(Boolean);
+          const bestHtml = candidates.sort(
+            (a, b) => extractBodyText(b).length - extractBodyText(a).length
+          )[0] || '';
+          const combinedRaw = candidates.join('\n');
+
+          // Extract inline <style> blocks so CSS-based slop checks still run
+          const inlineCss = [...combinedRaw.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)]
+            .map((m) => m[1])
+            .join('\n');
+
           const fallbackShot =
             clientScreenshotUrl ||
-            `https://image.thum.io/get/width/1280/crop/860/noanimate/${parsed.href}`;
+            `https://image.thum.io/get/wait/2/width/1280/crop/860/noanimate/${parsed.href}`;
+
+          const analyzed = bestHtml
+            ? analyzeMarkup({
+                html: bestHtml,
+                raw: combinedRaw,
+                css: inlineCss,
+              })
+            : { findings: [], credits: [], fromBundle: false, words: 0 };
+
           data = {
-            host: parsed.hostname,
+            host: parsed.hostname.replace(/^www\./, ''),
             url: parsed.href,
-            source: fallbackHtml ? 'rendered' : 'static',
-            markupKb: Math.round(fallbackHtml.length / 1024),
+            source: clientHtml ? 'rendered' : proxyHtml ? 'direct' : 'static',
+            markupKb: Math.round(bestHtml.length / 1024),
             findings: analyzed.findings,
             credits: analyzed.credits,
-            fromBundle: false,
-            words,
+            fromBundle: analyzed.fromBundle,
+            words: analyzed.words,
             screenshotDataUrl: fallbackShot,
-            pageDigest: fallbackHtml ? extractPageDigest(fallbackHtml) : null,
+            pageDigest: bestHtml ? extractPageDigest(bestHtml) : null,
           };
         }
 
@@ -405,33 +426,21 @@ export function SlopAuditApp() {
         }
 
         setStepLabel('Scoring');
-        const shotCandidates = [
-          data.screenshotDataUrl,
-          data.url
-            ? `https://image.thum.io/get/width/1280/crop/860/noanimate/${data.url}`
-            : null,
-          data.url
-            ? `https://s0.wp.com/mshots/v1/${encodeURIComponent(data.url)}?w=1280&h=860`
-            : null,
-        ].filter((u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx);
-
         let img: HTMLImageElement | null = null;
-        let previewUrl: string | null = shotCandidates[0] || null;
+        const thumFallback = data.url
+          ? `https://image.thum.io/get/wait/2/width/1280/crop/860/noanimate/${data.url}`
+          : null;
+        const previewUrl: string | null = data.screenshotDataUrl || thumFallback;
 
-        for (const candidate of shotCandidates) {
-          const isExternal = /^https?:\/\//i.test(candidate);
-          const loaded = await loadHtmlImage(
-            candidate,
-            isExternal ? 'anonymous' : undefined
-          ).catch(() => null);
-          if (loaded) {
-            // WordPress mShots returns a 400x300 "Generating Preview..." placeholder on first hit
-            const isWpPlaceholder =
-              candidate.includes('s0.wp.com/mshots') && loaded.naturalWidth <= 600;
-            if (isWpPlaceholder) continue;
-            img = loaded;
-            previewUrl = candidate;
-            break;
+        // Try loading for pixel X-ray when data URL (server-proxied) or CORS-capable CDN
+        if (data.screenshotDataUrl) {
+          const isDataUrl = data.screenshotDataUrl.startsWith('data:');
+          const isMicrolink = data.screenshotDataUrl.includes('microlink.io');
+          if (isDataUrl || isMicrolink) {
+            img = await loadHtmlImage(
+              data.screenshotDataUrl,
+              isDataUrl ? undefined : 'anonymous'
+            ).catch(() => null);
           }
         }
 
@@ -1342,7 +1351,7 @@ export function SlopAuditApp() {
                             const target = e.currentTarget;
                             if (!target.dataset.fb && audit.mode === 'url') {
                               target.dataset.fb = '1';
-                              target.src = `https://image.thum.io/get/width/1280/crop/860/noanimate/https://${audit.name}`;
+                              target.src = `https://image.thum.io/get/wait/2/width/1280/crop/860/noanimate/https://${audit.name}`;
                             }
                           }}
                         />
