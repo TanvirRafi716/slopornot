@@ -1,7 +1,87 @@
 import { NextResponse } from 'next/server';
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { readFile, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import * as cheerio from 'cheerio';
 import { analyzeMarkup, extractBodyText, extractPageDigest, isChallengePage } from '@/lib/analyzer';
 import type { AnalyzeApiResponse } from '@/lib/types';
+
+const execFileAsync = promisify(execFile);
+
+function findLocalBrowser(): string | null {
+  const candidates = [
+    process.env.CHROME_PATH,
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ];
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
+  }
+  return null;
+}
+
+async function renderWithLocalBrowser(
+  targetUrl: string
+): Promise<{ html: string; screenshotDataUrl: string | null }> {
+  const bin = findLocalBrowser();
+  if (!bin) return { html: '', screenshotDataUrl: null };
+
+  const baseArgs = [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-sandbox',
+    '--disable-dev-shm-usage',
+    '--hide-scrollbars',
+    '--window-size=1280,860',
+    '--virtual-time-budget=4500',
+  ];
+
+  const shotPath = join(tmpdir(), `slopornot-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
+
+  const [domRes, shotRes] = await Promise.allSettled([
+    execFileAsync(bin, [...baseArgs, '--dump-dom', targetUrl], {
+      timeout: 18000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+    }),
+    execFileAsync(bin, [...baseArgs, `--screenshot=${shotPath}`, targetUrl], {
+      timeout: 18000,
+      windowsHide: true,
+    }),
+  ]);
+
+  const html =
+    domRes.status === 'fulfilled' && typeof domRes.value.stdout === 'string'
+      ? domRes.value.stdout.slice(0, 2_500_000)
+      : '';
+
+  let screenshotDataUrl: string | null = null;
+  if (shotRes.status === 'fulfilled' && existsSync(shotPath)) {
+    try {
+      const buf = await readFile(shotPath);
+      if (buf.byteLength > 4000 && buf.byteLength < 6_000_000) {
+        screenshotDataUrl = `data:image/png;base64,${buf.toString('base64')}`;
+      }
+    } catch {
+      screenshotDataUrl = null;
+    } finally {
+      await unlink(shotPath).catch(() => {});
+    }
+  } else {
+    await unlink(shotPath).catch(() => {});
+  }
+
+  return { html, screenshotDataUrl };
+}
 
 export const maxDuration = 45;
 
@@ -334,6 +414,23 @@ export async function POST(req: Request) {
     (directHtml && isChallengePage(directHtml)) ||
     (jinaHtml && isChallengePage(jinaHtml));
 
+  let localHtml = '';
+  let localShot: string | null = null;
+  if (extractBodyText(html).length < 200 || !ml.imgUrl) {
+    const local = await renderWithLocalBrowser(targetUrl).catch(() => ({
+      html: '',
+      screenshotDataUrl: null,
+    }));
+    if (local.html && !isChallengePage(local.html) && extractBodyText(local.html).length > extractBodyText(html).length) {
+      localHtml = local.html;
+      html = local.html;
+      source = 'rendered';
+    }
+    if (local.screenshotDataUrl) {
+      localShot = local.screenshotDataUrl;
+    }
+  }
+
   let bundle = '';
   if (extractBodyText(html).length < 200 && (directValid || jinaValid || mlValid)) {
     try {
@@ -350,6 +447,7 @@ export async function POST(req: Request) {
   const [css, screenshotDataUrl] = await Promise.all([
     fetchStyles([directValid ? directHtml : '', html], targetUrl).catch(() => ''),
     (async () => {
+      if (localShot) return localShot;
       if (ml.imgUrl) {
         const mlImg = await fetchImageAsDataUrl(ml.imgUrl);
         if (mlImg) return mlImg;
@@ -358,7 +456,7 @@ export async function POST(req: Request) {
     })(),
   ]);
 
-  const combinedRaw = [directValid ? directHtml : '', jinaValid ? jinaHtml : '', mlValid ? ml.html : '']
+  const combinedRaw = [directValid ? directHtml : '', jinaValid ? jinaHtml : '', mlValid ? ml.html : '', localHtml]
     .filter(Boolean)
     .join('\n');
 
