@@ -287,7 +287,7 @@ export function SlopAuditApp() {
 
             const fetchJina = async () => {
               const ctrl = new AbortController();
-              const tid = setTimeout(() => ctrl.abort(), 18000);
+              const tid = setTimeout(() => ctrl.abort(), 8000);
               try {
                 const r = await fetch(`https://r.jina.ai/${parsed.href}`, {
                   signal: ctrl.signal,
@@ -303,7 +303,7 @@ export function SlopAuditApp() {
               (async () => {
                 const first = await fetchMl(
                   `${baseMl}&data.html.selector=html&data.html.attr=html`,
-                  30000
+                  8000
                 );
                 if (first.json?.status === 'success') {
                   return {
@@ -312,7 +312,7 @@ export function SlopAuditApp() {
                   };
                 }
                 if (first.statusCode !== 429) {
-                  const second = await fetchMl(baseMl, 25000);
+                  const second = await fetchMl(baseMl, 7000);
                   if (second.json?.status === 'success') {
                     return { html: '', imgUrl: second.json.data?.screenshot?.url || '' };
                   }
