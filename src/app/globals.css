@@ -1834,6 +1834,12 @@ button {
   display: inline-flex;
 }
 
+.toolbar-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
 .viewport-target {
   padding: 4px 8px;
   border-radius: 6px;

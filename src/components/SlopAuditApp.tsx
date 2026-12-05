@@ -63,6 +63,7 @@ interface AuditRecord {
   fromBundle?: boolean;
   codeMeta?: { language: string; isDiff: boolean; linesCount: number };
   img: HTMLImageElement | null;
+  previewUrl?: string | null;
   aiVerdict: string | null;
   aiRoasts: AiRoastItem[] | null;
   aiFix: string | null;
@@ -379,6 +380,9 @@ export function SlopAuditApp() {
           const words = fallbackHtml
             ? extractBodyText(fallbackHtml).split(/\s+/).filter(Boolean).length
             : 0;
+          const fallbackShot =
+            clientScreenshotUrl ||
+            `https://s0.wp.com/mshots/v1/${encodeURIComponent(parsed.href)}?w=1280&h=860`;
           data = {
             host: parsed.hostname,
             url: parsed.href,
@@ -388,7 +392,7 @@ export function SlopAuditApp() {
             credits: analyzed.credits,
             fromBundle: false,
             words,
-            screenshotDataUrl: clientScreenshotUrl || null,
+            screenshotDataUrl: fallbackShot,
             pageDigest: fallbackHtml ? extractPageDigest(fallbackHtml) : null,
           };
         }
@@ -401,13 +405,30 @@ export function SlopAuditApp() {
         }
 
         setStepLabel('Scoring');
+        const shotCandidates = [
+          data.screenshotDataUrl,
+          data.url
+            ? `https://s0.wp.com/mshots/v1/${encodeURIComponent(data.url)}?w=1280&h=860`
+            : null,
+          data.url
+            ? `https://image.thum.io/get/width/1280/crop/860/noanimate/${data.url}`
+            : null,
+        ].filter((u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx);
+
         let img: HTMLImageElement | null = null;
-        if (data.screenshotDataUrl) {
-          const isExternal = /^https?:\/\//i.test(data.screenshotDataUrl);
-          img = await loadHtmlImage(
-            data.screenshotDataUrl,
+        let previewUrl: string | null = shotCandidates[0] || null;
+
+        for (const candidate of shotCandidates) {
+          const isExternal = /^https?:\/\//i.test(candidate);
+          const loaded = await loadHtmlImage(
+            candidate,
             isExternal ? 'anonymous' : undefined
           ).catch(() => null);
+          if (loaded) {
+            img = loaded;
+            previewUrl = candidate;
+            break;
+          }
         }
 
         const pixelFindings = img ? analyzePixels(img) : [];
@@ -426,6 +447,7 @@ export function SlopAuditApp() {
           words: data.words,
           fromBundle: data.fromBundle,
           img,
+          previewUrl,
           aiVerdict: null,
           aiRoasts: null,
           aiFix: null,
@@ -1279,6 +1301,49 @@ export function SlopAuditApp() {
                 <div className="evidence-view">
                   {audit.img ? (
                     <PixelSplitStage img={audit.img} domainName={audit.name} />
+                  ) : audit.previewUrl ? (
+                    <div className="viewport-stage">
+                      <div className="viewport-toolbar">
+                        <div className="toolbar-left">
+                          <span className="toolbar-lens-icon" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                              <rect
+                                x="1.5"
+                                y="2.5"
+                                width="11"
+                                height="9"
+                                rx="1.5"
+                                stroke="currentColor"
+                                strokeWidth="1.4"
+                              />
+                              <path
+                                d="M7 2.5V11.5"
+                                stroke="currentColor"
+                                strokeWidth="1.4"
+                                strokeDasharray="2 1.5"
+                              />
+                            </svg>
+                          </span>
+                          <span className="viewport-target">{audit.name}</span>
+                        </div>
+                        <span className="toolbar-meta">Homepage preview</span>
+                      </div>
+                      <div className="viewport-canvas-stage">
+                        <img
+                          src={audit.previewUrl}
+                          alt={`Homepage preview of ${audit.name}`}
+                          className="viewport-canvas"
+                          loading="eager"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (!target.dataset.fb && audit.mode === 'url') {
+                              target.dataset.fb = '1';
+                              target.src = `https://image.thum.io/get/width/1280/crop/860/noanimate/https://${audit.name}`;
+                            }
+                          }}
+                        />
+                      </div>
+                    </div>
                   ) : (
                     <dl className="evidence-stats">
                       <div>
