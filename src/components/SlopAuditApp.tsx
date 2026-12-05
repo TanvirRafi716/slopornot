@@ -373,8 +373,7 @@ export function SlopAuditApp() {
           const analyzed = fallbackHtml
             ? analyzeMarkup({
                 html: fallbackHtml,
-                url: parsed.href,
-                host: parsed.hostname,
+                raw: fallbackHtml,
               })
             : { findings: [], credits: [] };
           const words = fallbackHtml
