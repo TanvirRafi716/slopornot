@@ -124,29 +124,72 @@ async function fetchImageAsDataUrl(imgUrl: string, timeoutMs = 10000, minBytes =
 }
 
 async function fetchFallbackScreenshot(targetUrl: string): Promise<string | null> {
-  const thumUrl = `https://image.thum.io/get/wait/2/width/1280/crop/860/noanimate/${targetUrl}`;
-  const thum = await fetchImageAsDataUrl(thumUrl, 20000, 4000);
+  const thumUrl = `https://image.thum.io/get/wait/3/width/1280/crop/860/noanimate/${targetUrl}`;
+  const thum = await fetchImageAsDataUrl(thumUrl, 24000, 12_000);
   if (thum) return thum;
 
   const mshotsUrl = `https://s0.wp.com/mshots/v1/${encodeURIComponent(targetUrl)}?w=1280&h=860`;
-  return fetchImageAsDataUrl(mshotsUrl, 12000, 4000);
+  const first = await fetchImageAsDataUrl(mshotsUrl, 10000, 28_000);
+  if (first) return first;
+
+  await new Promise((r) => setTimeout(r, 3200));
+  return fetchImageAsDataUrl(`${mshotsUrl}&_r=1`, 10000, 28_000);
 }
 
 async function fetchSpaBundle(html: string, baseUrl: string): Promise<string> {
   const $ = cheerio.load(html);
-  const modSrc = $('script[type="module"][src]').first().attr('src');
-  const namedSrc = $('script[src]')
-    .toArray()
-    .map((el) => $(el).attr('src') || '')
-    .find((s) => /index|main|app/.test(s));
-  const target = modSrc || namedSrc;
-  if (!target) return '';
+  const entryUrls = new Set<string>();
 
-  const resolved = new URL(target, baseUrl).href;
-  const parsed = new URL(resolved);
-  if (isPrivateHost(parsed.hostname)) return '';
+  const addScriptUrl = (raw: string) => {
+    if (!raw || raw.startsWith('data:')) return;
+    try {
+      const resolved = new URL(raw, baseUrl);
+      if (isPrivateHost(resolved.hostname)) return;
+      if (!/\.m?js(\?|$)/i.test(resolved.pathname)) return;
+      entryUrls.add(resolved.href);
+    } catch {
+      // ignore invalid URL
+    }
+  };
 
-  return fetchTimedText(resolved, 10000, 1_500_000);
+  $('script[type="module"][src]').each((_, el) => addScriptUrl($(el).attr('src') || ''));
+  $('link[rel="modulepreload"][href]').each((_, el) => addScriptUrl($(el).attr('href') || ''));
+  $('script[src]').each((_, el) => {
+    const src = $(el).attr('src') || '';
+    if (/index|main|app|page|home|chunk/i.test(src)) addScriptUrl(src);
+  });
+
+  if (entryUrls.size === 0) return '';
+
+  const entryList = [...entryUrls].slice(0, 4);
+  const entryTexts = await Promise.all(
+    entryList.map((u) => fetchTimedText(u, 10000, 1_500_000).catch(() => ''))
+  );
+
+  // Follow up to 4 lazy-loaded local JS chunks referenced in the entry bundle (e.g. Vite Home/Landing chunks)
+  const chunkUrls = new Set<string>();
+  const chunkRe = /['"`]((?:\.{0,2}\/|\/)?(?:assets|_next\/static\/chunks)\/[a-zA-Z0-9._/-]+\.m?js)['"`]/g;
+  for (let i = 0; i < entryTexts.length; i++) {
+    const src = entryTexts[i];
+    if (!src) continue;
+    for (const m of src.matchAll(chunkRe)) {
+      if (chunkUrls.size >= 4) break;
+      try {
+        const resolved = new URL(m[1], entryList[i]);
+        if (!isPrivateHost(resolved.hostname) && !entryUrls.has(resolved.href)) {
+          chunkUrls.add(resolved.href);
+        }
+      } catch {
+        // ignore invalid chunk path
+      }
+    }
+  }
+
+  const chunkTexts = await Promise.all(
+    [...chunkUrls].map((u) => fetchTimedText(u, 8000, 800_000).catch(() => ''))
+  );
+
+  return [...entryTexts, ...chunkTexts].filter(Boolean).join('\n').slice(0, 2_800_000);
 }
 
 async function fetchStyles(htmlSources: string[], baseUrl: string): Promise<string> {
