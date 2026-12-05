@@ -382,7 +382,7 @@ export function SlopAuditApp() {
             : 0;
           const fallbackShot =
             clientScreenshotUrl ||
-            `https://s0.wp.com/mshots/v1/${encodeURIComponent(parsed.href)}?w=1280&h=860`;
+            `https://image.thum.io/get/width/1280/crop/860/noanimate/${parsed.href}`;
           data = {
             host: parsed.hostname,
             url: parsed.href,
@@ -408,10 +408,10 @@ export function SlopAuditApp() {
         const shotCandidates = [
           data.screenshotDataUrl,
           data.url
-            ? `https://s0.wp.com/mshots/v1/${encodeURIComponent(data.url)}?w=1280&h=860`
+            ? `https://image.thum.io/get/width/1280/crop/860/noanimate/${data.url}`
             : null,
           data.url
-            ? `https://image.thum.io/get/width/1280/crop/860/noanimate/${data.url}`
+            ? `https://s0.wp.com/mshots/v1/${encodeURIComponent(data.url)}?w=1280&h=860`
             : null,
         ].filter((u, idx, arr): u is string => Boolean(u) && arr.indexOf(u) === idx);
 
@@ -425,6 +425,10 @@ export function SlopAuditApp() {
             isExternal ? 'anonymous' : undefined
           ).catch(() => null);
           if (loaded) {
+            // WordPress mShots returns a 400x300 "Generating Preview..." placeholder on first hit
+            const isWpPlaceholder =
+              candidate.includes('s0.wp.com/mshots') && loaded.naturalWidth <= 600;
+            if (isWpPlaceholder) continue;
             img = loaded;
             previewUrl = candidate;
             break;
