@@ -5,12 +5,12 @@
 **Design, copy, and code pattern auditor.**  
 Feed it a live URL, a viewport screenshot, a git diff, or pasted copy — it weighs the evidence, prints an itemized receipt, and stamps a verdict.
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-f0368a?style=flat-square)](https://tanvirrafi716.github.io/slopornot/)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Vercel-f0368a?style=flat-square)](https://slopeornot.vercel.app)
 [![Next.js](https://img.shields.io/badge/Next.js-15-18213f?style=flat-square)](https://nextjs.org/)
 [![React](https://img.shields.io/badge/React-19-2b4fe0?style=flat-square)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-18213f?style=flat-square)](https://www.typescriptlang.org/)
 
-[Open Live App](https://tanvirrafi716.github.io/slopornot/) · [Report Bug](https://github.com/TanvirRafi716/slopornot/issues)
+[Open Live App](https://slopeornot.vercel.app) · [Report Bug](https://github.com/TanvirRafi716/slopornot/issues)
 
 </div>
 
@@ -33,7 +33,7 @@ Feed it a live URL, a viewport screenshot, a git diff, or pasted copy — it wei
 - **Interactive Risograph UI**: Variable-font tilting balance (`Slop` vs. `not?`), tactile press feed chute with optical crop-marks, serrated printed receipt animation, rubber verdict stamp, and a 60fps cursor-responsive magnetic needle & two-drum ink ribbon canvas.
 - **Roast & Serious Modes**: Toggle between deadpan roasts (with mode-aware variations and an **Another roast** cycler) and neutral technical summaries.
 - **Shareable Exports**: Download a 2x Retina **Stamped Receipt PNG** directly from the canvas or copy a structured **Markdown report** to your clipboard.
-- **Works Static or Server-Side**: Runs full API routes on Node/Vercel, and seamlessly falls back to 100% client-side inspection on static hosts like GitHub Pages.
+- **Full Server + Client Pipeline**: Runs Next.js API routes (`/api/analyze`, `/api/roast`) on Vercel/Node for direct HTML, external CSS, and base64 pixel X-ray capture.
 
 ## Scoring Model
 
