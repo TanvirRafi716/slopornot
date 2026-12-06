@@ -110,4 +110,4 @@ src/
 
 ## Author
 
-Developed by **Tanvir Rafi** — [GitHub](https://github.com/TanvirRafi716)
+Developed by **Tanvir Hasan Rafi** — [GitHub](https://github.com/TanvirRafi716)
