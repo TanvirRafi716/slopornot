@@ -22,9 +22,16 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://slopeornot.vercel.app'),
   title: 'SlopOrNot - Design and Code Pattern Auditor',
   description:
     'Paste a URL, drop a screenshot, or inspect a git diff to audit rendered DOM patterns, copy habits, and viewport pixels.',
+  verification: {
+    google: 'S4TfburDT3gdvSVTKmbHMgAiYSxlKbX3bQUFtGNXbck',
+  },
+  alternates: {
+    canonical: '/',
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
